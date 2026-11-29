@@ -6,7 +6,7 @@ Developed as my **undergraduate research project (PIBIC/CNPq – Federal Univers
 
 <img width="1789" height="1003" alt="Chasing Letters main menu" src="<img width="1788" height="996" alt="image" src="https://github.com/user-attachments/assets/90b3c220-3dd0-417e-8243-3ceacd3c3da9" />" />
 
-### ▶ [Play it in your browser]([https://leonardogabreu.itch.io/chasing-letters])
+### ▶ [Play it in your browser](https://leonardogabreu.itch.io/chasing-letters)
 
 *Desktop browser recommended. Outside the platform, the game runs with its built-in word list and sends no data.*
 
