@@ -4,7 +4,7 @@
 
 Developed as my **undergraduate research project (PIBIC/CNPq – Federal University of Uberlândia)**, which studies dynamic difficulty adjustment in educational games. Besides being a game, it is a research tool: every action the child takes becomes data that the platform stores for analysis.
 
-<img width="1789" height="1003" alt="Chasing Letters main menu" src="<img width="1788" height="996" alt="image" src="https://github.com/user-attachments/assets/90b3c220-3dd0-417e-8243-3ceacd3c3da9" />" />
+<img width="1788" height="996" alt="image" src="https://github.com/user-attachments/assets/90b3c220-3dd0-417e-8243-3ceacd3c3da9" />
 
 ### ▶ [Play it in your browser](https://leonardogabreu.itch.io/chasing-letters)
 
