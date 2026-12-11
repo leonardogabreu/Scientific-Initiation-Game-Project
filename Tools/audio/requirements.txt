@@ -1,0 +1,3 @@
+edge-tts>=7.0
+# só se o ffmpeg não estiver instalado no sistema:
+imageio-ffmpeg

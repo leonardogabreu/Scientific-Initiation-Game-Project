@@ -116,3 +116,6 @@ Assets/_Recovery/
 
 # Builds empacotados
 *.zip
+
+# Python (Tools/audio)
+__pycache__/

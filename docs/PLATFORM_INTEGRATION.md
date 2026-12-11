@@ -215,9 +215,11 @@ Consequências para quem lê o dado:
   slots trocados. **Sem usar `slot_index`, a análise confunde troca de ordem com erro de
   letra** — e a inversão é um achado de memória de trabalho, não de leitura.
 
-**O áudio desta fase é sintético** (voz Luciana do macOS), gerado por `Tools/audio/banco.py`.
-Dentro de `audio_syllable` a comparação de tempo de reação é válida, porque o banco é
-internamente consistente — mas **não compare com `audio_word`**, cujo banco é misto (ver 4.3).
+**O áudio desta fase é sintético, em duas vozes** (Antonio e Francisca, voz neural), gerado
+por `Tools/audio/gerar.py` em 2026-12-11; a voz de cada sílaba está em
+[AUDIO_RECORDING.md](AUDIO_RECORDING.md). Ele substituiu o banco da Luciana (macOS), que as
+crianças não entendiam: **há um corte de série em 2026-12-11**, e rodadas de antes dessa data
+não medem a mesma coisa. Ao comparar tempo de reação entre sílabas, controle pela voz.
 
 ### 4.3 Vozes do banco de letras (`game_mode: audio_word`)
 
@@ -225,18 +227,22 @@ A partir de 2026-12-05 esta fase tem **26 alvos com duas origens de som**:
 
 | letras | origem |
 |---|---|
-| `A B C D E I O U` | gravação humana, de 2025 |
-| as outras 18 | sintéticas (Luciana), de 2026-12-05 |
+| `A B C D E I O U` | sintéticas anteriores (ChatGPT no `A`, Francisca e Antonio nas outras; não são gravação humana) |
+| `T` | Francisca, refeita em 2026-12-11 |
+| as outras 17 | sintéticas (Luciana), de 2026-12-05 |
+
+(Este texto dizia que as 8 primeiras eram gravação humana. Não são: a voz de cada uma está
+em [AUDIO_RECORDING.md](AUDIO_RECORDING.md).)
 
 Três coisas que isso impõe a quem analisa:
 
-1. **Tempo de reação não é comparável entre os dois grupos.** As sintéticas têm duração de
-   fala de 0,28 a 0,82 s (`ípsilon` é longo) contra 0,19 a 0,45 s das gravadas. Parte da
+1. **Tempo de reação não é comparável entre os grupos.** As da Luciana têm duração de
+   fala de 0,28 a 0,82 s (`ípsilon` é longo) contra 0,19 a 0,45 s das anteriores. Parte da
    diferença de latência é do estímulo.
-2. **`D|T` tem um confundimento conhecido.** `D` é humano e `T` é sintético, então a criança
-   pode discriminar o par pelo timbre em vez da fonologia. É o exemplar da célula
-   `confusao_fonologica`, então **trate qualquer efeito nessa célula com reserva** até as
-   letras serem gravadas.
+2. **`D|T`: o confundimento foi resolvido em 2026-12-11.** Até essa data `D` era Francisca e
+   `T` era Luciana, e a criança podia discriminar o par pela voz em vez do som. É o exemplar
+   da célula `confusao_fonologica`, então **trate com reserva os efeitos dessa célula
+   anteriores a 2026-12-11**. Hoje as duas letras estão na voz da Francisca.
 3. **Há um corte de série em 2026-12-05.** Antes dessa data a fase tinha 8 alvos e esteira de
    14 letras; depois, 26 e 26. A esteira maior torna a busca mais difícil, e isso aparece no
    tempo por rodada sem ter nada a ver com leitura. Não junte os dois períodos numa série só
