@@ -13,6 +13,7 @@ public class DataCollectionManager : MonoBehaviour
 {
     private WordAttemptData currentWordAttempt;
     private float wordStartTime;
+    private float wordStartTimeUnscaled;
     public static DataCollectionManager Instance { get; private set; }
 
     void Awake()
@@ -34,11 +35,36 @@ public class DataCollectionManager : MonoBehaviour
     private int wordsCompleted;
     private int sessionMistakes;
 
+    /// <summary>Fase de resposta. As strings batem com `PHASE_*` do backend.</summary>
+    public const string PhaseTraining = "treino";
+    public const string PhaseProbe = "sondagem";
+
+    /// <summary>
+    /// Em que fase a rodada corrente está. Treino é o default, e a rodada de sondagem
+    /// (quando ela existir) muda isto antes de a rodada começar.
+    ///
+    /// Sem este carimbo a sondagem entra no Learner Model como se fosse treino — e aí o
+    /// mecanismo adaptativo aprende com a própria régua, que é o que o `include_probe=False`
+    /// do backend existe para evitar.
+    /// </summary>
+    public string CurrentPhase { get; set; } = PhaseTraining;
+
+    /// <summary>
+    /// Identificador desta CARGA DE CENA, carimbado em todo evento da sessão.
+    ///
+    /// Necessário porque uma aplicação tem mais de um bloco de rodadas: o `session_number` vem
+    /// da plataforma e não muda quando a cena recarrega, e o `word_index` reinicia em 1 a cada
+    /// bloco. Sem o `block_id`, dois blocos da mesma aplicação produzem o mesmo
+    /// `(session_number, word_index)` e a análise mergeia rodadas diferentes.
+    /// </summary>
+    private string blockId = "";
+
     public void ReportSessionStarted(int wordsToWin)
     {
         sessionStartTime = Time.time;
         wordsCompleted = 0;
         sessionMistakes = 0;
+        blockId = System.Guid.NewGuid().ToString("N").Substring(0, 12);
 
         WebGLManager session = WebGLManager.Instance;
 
@@ -60,8 +86,32 @@ public class DataCollectionManager : MonoBehaviour
             hint_cooldown = DifficultyManager.Instance.CurrentProfile.hintCooldown,
             word_difficulty = DifficultyManager.Instance.CurrentProfile.wordDifficulty.ToString(),
             adjustment_system_type = DifficultyManager.Instance.adjustmentSystemType.ToString(),
-            game_mode = GameMode
+            game_mode = GameMode,
+            block_id = blockId,
+            level = LevelSelection.TargetScene ?? "",
+            letter_pool = LetterPool,
+            app_version = Application.version ?? "",
+            build_guid = Application.buildGUID ?? ""
         });
+    }
+
+    /// <summary>
+    /// As peças que a esteira pode produzir nesta sessão, em ordem, separadas por vírgula.
+    ///
+    /// É o que permite atribuir um ACERTO a uma célula de confusão: no erro o par é (alvo, letra
+    /// entregue), mas no acerto não existe letra errada — o par vem do competidor mais difícil
+    /// que estava disponível. Sem o pool, acerto não é atribuível e a rodada sai da análise.
+    ///
+    /// Vale para a fase de escuta, onde o pool é fixo na sessão inteira. Na fase de figuras ele
+    /// é montado por rodada e este campo sai vazio ou parcial — ali não deve ser usado.
+    /// </summary>
+    private static string LetterPool
+    {
+        get
+        {
+            var pool = ChasingLettersGameManager.Instance?.PiecePool;
+            return pool != null ? string.Join(",", pool) : "";
+        }
     }
 
     public void StartNewWordAttempt(string word, string challengeId)
@@ -74,6 +124,7 @@ public class DataCollectionManager : MonoBehaviour
         };
 
         wordStartTime = Time.time;
+        wordStartTimeUnscaled = Time.unscaledTime;
 
         GameEventReporter.Instance?.Report("start_word", new StartWordPayload
         {
@@ -83,7 +134,30 @@ public class DataCollectionManager : MonoBehaviour
             word = word,
             word_length = word?.Length ?? 0,
             source = challengeId != null ? "platform" : "local",
-            game_mode = GameMode
+            game_mode = GameMode,
+            block_id = blockId,
+            phase = CurrentPhase
+        });
+    }
+
+    /// <summary>
+    /// O aluno apertou interagir sem nada ao alcance.
+    ///
+    /// Nenhuma fase registrava isso, e é um dos pontos de quebra que a triagem precisa
+    /// distinguir: "não entendeu a tarefa" e "não chegou perto da caixa" produzem o mesmo
+    /// silêncio no log de hoje. Vale nas fases de pesquisa e no tutorial.
+    /// </summary>
+    public void RegisterInteractionMissed()
+    {
+        GameEventReporter.Instance?.Report("interaction_missed", new InteractionMissedPayload
+        {
+            session_number = SessionNumber,
+            block_id = blockId,
+            word_index = currentWordAttempt?.wordIndex ?? 0,
+            challenge_id = currentWordAttempt?.challengeId ?? "",
+            word = currentWordAttempt?.targetWord ?? "",
+            phase = CurrentPhase,
+            time = currentWordAttempt != null ? ElapsedOnWordUnscaled : 0f
         });
     }
 
@@ -211,7 +285,9 @@ public class DataCollectionManager : MonoBehaviour
             submitted_word = submittedWord ?? "",
             mistake_number = currentWordAttempt.mistakesCount,
             complete = wasCompleteAttempt,
-            time = ElapsedOnWord
+            time = ElapsedOnWord,
+            block_id = blockId,
+            phase = CurrentPhase
         });
 
         if (IsResearchSession && wasCompleteAttempt)
@@ -274,7 +350,7 @@ public class DataCollectionManager : MonoBehaviour
     /// no callback de SelectNewWord — e perder o tempo de reação por causa disso seria perder
     /// justamente o dado novo. Os campos da palavra saem vazios nesse caso.
     /// </summary>
-    public void RegisterTutorialStep(int roundIndex, string step, KeyCode requestedKey, float timeToAction, int wrongKeys, string wrongKeysPressed)
+    public void RegisterTutorialStep(int roundIndex, int roundNumber, string step, KeyCode requestedKey, float timeToAction, int wrongKeys, string wrongKeysPressed, bool keyAlreadyHeld, bool aborted)
     {
         GameEventReporter.Instance?.Report("tutorial_step", new TutorialStepPayload
         {
@@ -283,12 +359,80 @@ public class DataCollectionManager : MonoBehaviour
             challenge_id = currentWordAttempt?.challengeId ?? "",
             word = currentWordAttempt?.targetWord ?? "",
             round_index = roundIndex,
+            round_number = roundNumber,
             step = step ?? "",
             requested_key = requestedKey.ToString(),
             awaits_input = requestedKey != KeyCode.None,
             time = timeToAction,
             wrong_keys = wrongKeys,
-            wrong_keys_pressed = wrongKeysPressed ?? ""
+            wrong_keys_pressed = wrongKeysPressed ?? "",
+            key_already_held = keyAlreadyHeld,
+            aborted = aborted
+        });
+    }
+
+    /// <summary>
+    /// Uma tecla errada, no instante em que ela acontece.
+    ///
+    /// O <c>tutorial_step</c> já traz <c>wrong_keys</c> e <c>wrong_keys_pressed</c>, mas só
+    /// quando o passo é CONCLUÍDO — e isso tem três buracos que este evento fecha:
+    ///
+    /// 1. <b>Passo abandonado perde tudo.</b> Se a criança aperta errado e nunca acerta (desiste,
+    ///    ou a professora encerra), nenhum <c>tutorial_step</c> nasce e as tentativas somem.
+    ///    É justamente a criança com mais dificuldade que não produzia dado.
+    /// 2. <b>Não havia instante por tecla.</b> Com a ordem mas sem o tempo, 12 teclas em 3
+    ///    segundos (apertando tudo) e 12 em 40 segundos (tentando) ficavam idênticas no dado.
+    /// 3. <b>Contagem separada da de áudio.</b> Como tecla errada repete o áudio da letra
+    ///    (regra 3 do modo), ela também entra em <c>audio_replays</c>. Com este evento dá para
+    ///    separar depois o que foi pedido de novo do que foi erro de tecla.
+    ///
+    /// Como o <c>RegisterTutorialStep</c>, não desiste sem tentativa de palavra ativa: o erro
+    /// pode acontecer antes do <c>StartNewWordAttempt</c>, e os campos da palavra saem vazios.
+    /// </summary>
+    public void RegisterTutorialWrongKey(int roundIndex, int roundNumber, string step, KeyCode requestedKey, KeyCode pressedKey, int wrongKeyNumber, float time)
+    {
+        GameEventReporter.Instance?.Report("tutorial_wrong_key", new TutorialWrongKeyPayload
+        {
+            session_number = SessionNumber,
+            word_index = currentWordAttempt?.wordIndex ?? 0,
+            challenge_id = currentWordAttempt?.challengeId ?? "",
+            word = currentWordAttempt?.targetWord ?? "",
+            round_index = roundIndex,
+            round_number = roundNumber,
+            step = step ?? "",
+            requested_key = requestedKey.ToString(),
+            pressed_key = pressedKey.ToString(),
+            wrong_key_number = wrongKeyNumber,
+            time = time
+        });
+    }
+
+    /// <summary>
+    /// Toque dado FORA de um passo que espera input.
+    ///
+    /// Os quatro passos automáticos do tutorial (`Cue`, `MoveToBelt`, `MoveToTable`,
+    /// `RoundComplete`) não escutam nada, e nenhum outro script escuta enquanto o tutorial está
+    /// ativo. Sem este evento, vários segundos por rodada de teclado da criança eram descartados
+    /// em silêncio — e é a criança ansiosa, que martela tecla enquanto o robô anda, que produzia
+    /// zero dado.
+    ///
+    /// NÃO é tecla errada: o passo não pediu nada. Somar `tutorial_stray_key` com
+    /// `tutorial_wrong_key` numa contagem de "erros" seria erro de análise.
+    /// </summary>
+    public void RegisterTutorialStrayKey(int roundIndex, int roundNumber, string step, KeyCode pressedKey, float time)
+    {
+        GameEventReporter.Instance?.Report("tutorial_stray_key", new TutorialStrayKeyPayload
+        {
+            session_number = SessionNumber,
+            block_id = blockId,
+            word_index = currentWordAttempt?.wordIndex ?? 0,
+            challenge_id = currentWordAttempt?.challengeId ?? "",
+            word = currentWordAttempt?.targetWord ?? "",
+            round_index = roundIndex,
+            round_number = roundNumber,
+            step = step ?? "",
+            pressed_key = pressedKey.ToString(),
+            time = time
         });
     }
 
@@ -330,7 +474,9 @@ public class DataCollectionManager : MonoBehaviour
             actions = currentWordAttempt.actionsCount,
             time = currentWordAttempt.timeSpent,
             first_try = firstTry,
-            audio_replays = currentWordAttempt.audioReplaysCount
+            audio_replays = currentWordAttempt.audioReplaysCount,
+            block_id = blockId,
+            phase = CurrentPhase
         });
 
         if (IsResearchSession)
@@ -357,7 +503,8 @@ public class DataCollectionManager : MonoBehaviour
             session_number = SessionNumber,
             words_completed = wordsCompleted,
             total_mistakes = sessionMistakes,
-            total_time = Time.time - sessionStartTime
+            total_time = Time.time - sessionStartTime,
+            block_id = blockId
         });
     }
 
@@ -384,6 +531,14 @@ public class DataCollectionManager : MonoBehaviour
 
     private float ElapsedOnWord => Time.time - wordStartTime;
 
+    /// <summary>
+    /// Mesmo relógio, sem escala. No tutorial o `BeginStep` põe `Time.timeScale = 0` em todo
+    /// passo de espera, então `Time.time` não anda e o `ElapsedOnWord` sai CONGELADO — todos os
+    /// eventos de um mesmo passo com o mesmo instante. Os caminhos que o tutorial exercita usam
+    /// este. As fases de pesquisa rodam com escala 1, onde os dois coincidem.
+    /// </summary>
+    private float ElapsedOnWordUnscaled => Time.unscaledTime - wordStartTimeUnscaled;
+
     private string GameMode => ChasingLettersGameManager.Instance != null ? ChasingLettersGameManager.Instance.GameMode : "";
 
     [System.Serializable]
@@ -404,6 +559,11 @@ public class DataCollectionManager : MonoBehaviour
         public string word_difficulty;
         public string adjustment_system_type;
         public string game_mode;
+        public string block_id;     // esta carga de cena (desambigua blocos da mesma aplicação)
+        public string level;        // cena da fase: 2-Chasing_Letters, 3-Audio_Words, 5-Tutorial
+        public string letter_pool;  // peças que a esteira pode produzir, separadas por vírgula
+        public string app_version;  // Application.version
+        public string build_guid;   // Application.buildGUID — vazio quando rodou no Editor
     }
 
     [System.Serializable]
@@ -416,6 +576,8 @@ public class DataCollectionManager : MonoBehaviour
         public int word_length;
         public string source;
         public string game_mode;
+        public string block_id;
+        public string phase;        // treino | sondagem
     }
 
     [System.Serializable]
@@ -458,6 +620,8 @@ public class DataCollectionManager : MonoBehaviour
         public int mistake_number;
         public bool complete;   // false = entregou com mesas vazias
         public float time;
+        public string block_id;
+        public string phase;
     }
 
     [System.Serializable]
@@ -484,19 +648,65 @@ public class DataCollectionManager : MonoBehaviour
     }
 
     [System.Serializable]
+    private class TutorialStrayKeyPayload
+    {
+        public int session_number;
+        public string block_id;
+        public int word_index;
+        public string challenge_id;
+        public string word;
+        public int round_index;
+        public int round_number;
+        public string step;                // passo automático em que o toque aconteceu
+        public string pressed_key;         // inclui "Mouse0" — o mouse é o controle padrão
+        public float time;                 // segundos não escalados desde o início do passo
+    }
+
+    [System.Serializable]
+    private class InteractionMissedPayload
+    {
+        public int session_number;
+        public string block_id;
+        public int word_index;
+        public string challenge_id;
+        public string word;
+        public string phase;
+        public float time;
+    }
+
+    [System.Serializable]
+    private class TutorialWrongKeyPayload
+    {
+        public int session_number;
+        public int word_index;
+        public string challenge_id;
+        public string word;                // a letra da rodada do tutorial
+        public int round_index;            // 0-based, cíclico no modo infinito
+        public int round_number;           // rodadas concluídas, não cíclico
+        public string step;                // TutorialStepKind em que o erro aconteceu
+        public string requested_key;       // tecla que o passo pedia
+        public string pressed_key;         // tecla que a criança apertou
+        public int wrong_key_number;       // 1-based dentro do passo
+        public float time;                 // segundos não escalados desde o início do passo
+    }
+
+    [System.Serializable]
     private class TutorialStepPayload
     {
         public int session_number;
         public int word_index;
         public string challenge_id;
         public string word;                // a letra da rodada do tutorial
-        public int round_index;            // 0-based
+        public int round_index;            // 0-based, CÍCLICO no modo infinito (0,1,2,0,1,2...)
+        public int round_number;           // rodadas concluídas, NÃO cíclico — é este que ordena
         public string step;                // TutorialStepKind
         public string requested_key;       // tecla pedida; "None" nos passos automáticos
         public bool awaits_input;          // false nos passos de áudio, auto-andar e entrega
         public float time;                 // segundos não escalados até a ação correta
         public int wrong_keys;             // teclas erradas antes de acertar
         public string wrong_keys_pressed;  // quais, em ordem, separadas por vírgula
+        public bool key_already_held;      // a tecla certa já estava segurada: `time` não vale
+        public bool aborted;               // passo terminou SEM resposta; não é acerto
     }
 
     [System.Serializable]
@@ -514,6 +724,8 @@ public class DataCollectionManager : MonoBehaviour
         public float time;
         public bool first_try;
         public int audio_replays;
+        public string block_id;
+        public string phase;
     }
 
     [System.Serializable]
@@ -523,5 +735,6 @@ public class DataCollectionManager : MonoBehaviour
         public int words_completed;
         public int total_mistakes;
         public float total_time;
+        public string block_id;
     }
 }

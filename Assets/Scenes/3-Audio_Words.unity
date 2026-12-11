@@ -2895,11 +2895,33 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 6fcad9a034a44d72867518b4b9830396, type: 2}
   - {fileID: 11400000, guid: 0b7573fb1f374013a8206e39cdd86f78, type: 2}
   - {fileID: 11400000, guid: b1f8f1380ab44fd2944657c90532dfb4, type: 2}
+  - {fileID: 11400000, guid: 6809b046f1de5b40599448628dea7d6f, type: 2}
+  - {fileID: 11400000, guid: 8aea007321a38cbda8636421ade737f0, type: 2}
+  - {fileID: 11400000, guid: d693632aecb4c021686947fa44f94fbf, type: 2}
+  - {fileID: 11400000, guid: 8d36bb7e3d157ae6608928d14a6fd51e, type: 2}
+  - {fileID: 11400000, guid: 95e80300250008a2fa783109f633dcc7, type: 2}
+  - {fileID: 11400000, guid: caceea4f4f591cd898339489c2f7b94c, type: 2}
+  - {fileID: 11400000, guid: 6d041d1d8bdc0bf704a4f693be4e583c, type: 2}
+  - {fileID: 11400000, guid: 69bd65d330629427c9c799d752229f33, type: 2}
+  - {fileID: 11400000, guid: c0bbfa30db1643694ddae1de98d16608, type: 2}
+  - {fileID: 11400000, guid: bd0afe7e9098fdb19b4673ad15081ae4, type: 2}
+  - {fileID: 11400000, guid: 37d3a07ebdd7e42e52a97311e128227b, type: 2}
+  - {fileID: 11400000, guid: 4bd4011d80949abe59881dd4433979cd, type: 2}
+  - {fileID: 11400000, guid: 699a16bf6ba25c32926a85de86102cce, type: 2}
+  - {fileID: 11400000, guid: 7f414f3fb77e6341e46f6cb64810392b, type: 2}
+  - {fileID: 11400000, guid: 0b96d41c8a73a6efb1d383d9f8c7afa4, type: 2}
+  - {fileID: 11400000, guid: 27c7488d51957c14146f5ccfc7f66da7, type: 2}
+  - {fileID: 11400000, guid: e9ec42e62251641bc7c9880ea541bd89, type: 2}
+  - {fileID: 11400000, guid: 338240e1a63aef3fa076c49bd473396f, type: 2}
+  - {fileID: 11400000, guid: 4c20a9a96a7859c8538f3b1fb5cfb2fa, type: 2}
+  - {fileID: 11400000, guid: 1f9a08f8bc14f5c15abdf1e6b4966de5, type: 2}
+  - {fileID: 11400000, guid: fe97fc713254fb06e7400be2f0d65e8e, type: 2}
   audioSource: {fileID: 699957982}
   firstWordDelay: 1.5
   nextWordDelay: 1
   gramophoneVisualEffect: {fileID: 8845206069824455975}
-  correctLetterChance: 0
+  correctLetterChance: 40
+  distractorLetters: 
 --- !u!1 &905743724
 GameObject:
   m_ObjectHideFlags: 0

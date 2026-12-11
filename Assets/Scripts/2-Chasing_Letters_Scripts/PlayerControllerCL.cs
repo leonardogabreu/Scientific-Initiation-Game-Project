@@ -115,8 +115,15 @@ public class PlayerControllerCL : MonoBehaviour
     {
         InteractableCL closestInteractable = GetClosestInteractible();
 
-        // if found an interactible object, interacts with it
-        if (closestInteractable == null) return false;
+        // Apertou interagir sem nada ao alcance. Nenhuma fase registrava isso, e é um dos
+        // pontos de quebra que a triagem precisa distinguir: "não entendeu a tarefa" e "não
+        // chegou perto da caixa" produziam o mesmo silêncio no log.
+        if (closestInteractable == null)
+        {
+            if (dataCollectionManager == null) dataCollectionManager = FindAnyObjectByType<DataCollectionManager>();
+            dataCollectionManager?.RegisterInteractionMissed();
+            return false;
+        }
 
         ExecuteInteraction(closestInteractable);
         return true;

@@ -654,6 +654,12 @@ public static class TutorialSceneBuilder
         Component director = AddComponentByName(manager, "TutorialDirector", log);
         Component challengeSource = AddComponentByName(manager, "TutorialChallengeSource", log);
 
+        // O reporter é quem assina `onWrongKey` e `onStepCompleted` e os traduz em
+        // `tutorial_wrong_key` e `tutorial_step`. Sem ele na cena, o TutorialDirector dispara os
+        // eventos para ninguém e o tutorial não produz telemetria NENHUMA — foi o que aconteceu
+        // na primeira versão desta cena.
+        Component telemetry = AddComponentByName(manager, "TutorialTelemetryReporter", log);
+
         foreach (Component component in new[] { director, challengeSource })
         {
             if (component == null) continue;
@@ -664,6 +670,11 @@ public static class TutorialSceneBuilder
         {
             TrySetObjectField(director, new[] { "challengeSource", "tutorialChallengeSource", "source" }, challengeSource);
             TrySetObjectField(challengeSource, new[] { "director", "tutorialDirector" }, director);
+        }
+
+        if (director != null && telemetry != null)
+        {
+            TrySetObjectField(telemetry, new[] { "director", "tutorialDirector" }, director);
         }
 
         FillRounds(director, challengeSource, boxes, beltAnchors, table, tableAnchor, log);
@@ -899,7 +910,10 @@ public static class TutorialSceneBuilder
         }
 
         // --- scripts do tutorial
-        foreach (string typeName in new[] { "TutorialDirector", "TutorialChallengeSource", "TutorialOverlayView" })
+        // O TutorialTelemetryReporter estava fora desta lista, e foi por isso que a cena passou
+        // na verificação sem ele: o relatório dizia "sem problemas" enquanto o tutorial não
+        // emitia evento nenhum.
+        foreach (string typeName in new[] { "TutorialDirector", "TutorialChallengeSource", "TutorialOverlayView", "TutorialTelemetryReporter" })
         {
             if (FindTypeByName(typeName) == null)
             {

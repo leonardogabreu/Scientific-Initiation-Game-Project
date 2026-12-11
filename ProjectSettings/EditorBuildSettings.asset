@@ -23,5 +23,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/5-Tutorial.unity
     guid: 41f897d8a579b40389d84316bb939c3b
+  - enabled: 1
+    path: Assets/Scenes/6-Audio_Syllables.unity
+    guid: 8131b00bd69d7a8441e005a676661e67
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

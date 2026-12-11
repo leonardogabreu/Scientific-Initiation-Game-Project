@@ -76,8 +76,9 @@ carregam `session_number`.
 
 | `event_type` | Quando | Campos além de `session_number` |
 | --- | --- | --- |
-| `start_session` | aluno aperta jogar | `school_id`, `discipline`, `subarea`, `words_to_win`, `game_mode` |
-| `start_word` | palavra da rodada definida | `word_index`, `challenge_id`, `word`, `word_length`, `source` (`platform`/`local`), `game_mode` |
+| `start_session` | aluno aperta jogar | `school_id`, `discipline`, `subarea`, `words_to_win`, `game_mode`, `block_id`, `level`, `letter_pool`, `app_version`, `build_guid` |
+| `start_word` | palavra da rodada definida | `word_index`, `challenge_id`, `word`, `word_length`, `source` (`platform`/`local`), `game_mode`, `block_id`, `phase` |
+| `interaction_missed` | aluno aperta interagir sem nada ao alcance | `word_index`, `challenge_id`, `word`, `phase`, `time`, `block_id` |
 | `letter_picked` | aluno pega uma letra | `word_index`, `challenge_id`, `word`, `letter`, `source` (`belt`/`table`), `slot`, `action_index`, `time` |
 | `letter_placed` | aluno põe a letra numa mesa | idem, com `source` = `hand` |
 | `letter_swapped` | aluno troca a letra carregada pela de uma caixa ou mesa | idem, mais `given_letter` (a que ficou no lugar); `letter` é a que passou a carregar |
@@ -85,6 +86,8 @@ carregam `session_number`.
 | `word_mistake` | entrega errada na zona de submit | `word_index`, `challenge_id`, `word`, `submitted_word`, `mistake_number`, `complete`, `time` |
 | `hint_used` | aluno pede dica | `word_index`, `challenge_id`, `word`, `hint_number`, `time` |
 | `audio_replayed` | aluno aperta o botão para ouvir a palavra de novo (só na fase de escuta) | `word_index`, `challenge_id`, `word`, `replay_number`, `time` |
+| `tutorial_wrong_key` | criança aperta uma tecla errada no modo tutorial, no instante do erro | `round_index`, `round_number`, `step`, `requested_key`, `pressed_key`, `wrong_key_number`, `time`, mais `word_index`, `challenge_id`, `word` |
+| `tutorial_stray_key` | criança aperta tecla (ou clica) FORA de um passo que espera input | `round_index`, `round_number`, `step`, `pressed_key`, `time`, mais `word_index`, `challenge_id`, `word` |
 | `tutorial_step` | passo do modo tutorial concluído com a ação correta | `round_index`, `step`, `requested_key`, `awaits_input`, `time`, `wrong_keys`, `wrong_keys_pressed`, mais `word_index`, `challenge_id`, `word` |
 | `word_completed` | palavra montada corretamente | `word_index`, `challenge_id`, `word`, `mistakes`, `hints`, `actions`, `time`, `first_try`, `audio_replays` |
 | `finish_session` | última palavra concluída | `words_completed`, `total_mistakes`, `total_time` |
@@ -92,9 +95,23 @@ carregam `session_number`.
 `challenge_id` vem vazio quando a palavra veio do banco local. `time` é em segundos, contado a
 partir do início da palavra (ou da sessão, em `finish_session`).
 
+### Identificar bloco, fase e build
+
+Cinco campos existem para que a análise saiba **de onde** cada evento veio. Nenhum deles é
+recuperável depois: o jogo só grava o que grava na hora.
+
+| Campo | Onde | Para que |
+| --- | --- | --- |
+| `block_id` | `start_session` e todo evento de rodada | **Desambigua blocos.** Uma aplicação tem mais de um bloco de rodadas; o `session_number` vem da plataforma e não muda quando a cena recarrega, e o `word_index` reinicia em 1 a cada bloco. Sem o `block_id`, dois blocos da mesma aplicação produzem o mesmo `(session_number, word_index)` e a análise mergeia rodadas diferentes. |
+| `level` | `start_session` | A cena da fase (`2-Chasing_Letters`, `3-Audio_Words`, `4-Audio_Images`, `5-Tutorial`, `6-Audio_Syllables`). O `game_mode` identifica a *fonte de desafio*; `level` identifica a *cena*, e é o que separa tutorial de fase de pesquisa sem depender de inferência. |
+| `letter_pool` | `start_session` | As peças que a esteira pode produzir, separadas por vírgula. É o que permite atribuir um **acerto** a uma célula de confusão: no erro o par é (alvo, letra entregue), mas no acerto não há letra errada — o par vem do competidor mais difícil disponível. Sem o pool, acerto não é atribuível. Vale na fase de escuta, onde o pool é fixo na sessão; na fase de figuras ele é montado por rodada e o campo sai vazio ou parcial. |
+| `phase` | eventos de rodada | `treino` ou `sondagem`. Sem este carimbo a sondagem entra no Learner Model como treino, e o mecanismo adaptativo passa a aprender com a própria régua. O default é `treino`. |
+| `app_version` / `build_guid` | `start_session` | Qual build gerou o dado. O `build_guid` é único por build e **sai vazio no Editor**, o que por si já distingue dado de teste de dado de campo. |
+
 `game_mode` diz de qual fase vieram os dados: `word_image` (montar a palavra da imagem),
 `audio_word` (fase de escuta: montar a palavra ouvida), `audio_image` (fase de figuras: ouvir a
-palavra e entregar a figura certa) ou `tutorial` (modo guiado — ver 4.1). Em `audio_image` cada caixa é uma figura inteira, então os
+palavra e entregar a figura certa), `audio_syllable` (fase de sílabas — ver 4.2) ou `tutorial`
+(modo guiado — ver 4.1). Em `audio_image` cada caixa é uma figura inteira, então os
 campos de letra (`letter` nos eventos de pegar, soltar e trocar) trazem a palavra da figura, como
 `GATO`. Nas fases de áudio, `audio_replays` conta só os toques pedidos pelo aluno, não os
 automáticos do início de cada palavra.
@@ -129,10 +146,40 @@ O que o tutorial produz de dado novo e aproveitável é **tempo de reação**, n
 | `time` | segundos **não escalados** entre o início do passo e a ação correta (o tutorial roda com `Time.timeScale = 0` nos passos de espera, então o tempo escalado não serviria) |
 | `wrong_keys` | quantas teclas erradas a criança apertou antes de acertar esse passo |
 | `wrong_keys_pressed` | quais, em ordem, separadas por vírgula (ex.: `DownArrow,DownArrow,A`) — mostra se ela confundiu o eixo ou errou por perto |
+| `round_number` | rodadas concluídas, **não cíclico**. Use este para ordenar a sessão: no modo infinito o `round_index` cicla em 0,1,2 e não distingue a 2ª rodada da 5ª |
+| `key_already_held` | a tecla certa já estava **segurada** quando o passo começou — a criança respondeu antes de ser perguntada. O `time` desse passo não vale; exclua da análise de latência |
+| `aborted` | o passo terminou **sem resposta**. Não é acerto: sem este campo ele sairia como tempo ~0 e zero erros, indistinguível de um acerto instantâneo |
 
 Tecla errada não avança o jogo nem pune: o ícone da tecla pulsa e o áudio da letra toca de novo.
 Cada repetição dessas também vira um `audio_replayed`, e por isso `audio_replays` no
 `word_completed` da rodada é a contagem de repetições de áudio do tutorial.
+
+**Cada tecla errada também vira um `tutorial_wrong_key`, no instante do erro.** O `tutorial_step`
+traz `wrong_keys` e `wrong_keys_pressed`, mas só quando o passo é **concluído** — e isso deixava
+três buracos:
+
+1. **Passo abandonado perdia tudo.** Se a criança aperta errado e nunca acerta (desiste, ou a
+   professora encerra), nenhum `tutorial_step` nasce. Era justamente a criança com mais
+   dificuldade que não produzia dado.
+2. **Não havia instante por tecla.** Com a ordem mas sem o tempo, 12 teclas em 3 segundos
+   (apertando tudo) e 12 em 40 segundos (tentando) ficavam idênticas no dado.
+3. **Erro de tecla e pedido de áudio ficavam somados.** Como tecla errada repete o áudio, ela
+   entra em `audio_replays`; com o evento por tecla dá para separar as duas coisas na análise.
+
+**Os quatro passos automáticos não escutam input**, e nenhum outro script escuta enquanto o
+tutorial está ativo: o `GridClickerChasingLetters` sai cedo e o Space do `PlayerControllerCL`
+está atrás do mesmo flag. Durante o cue, os dois trechos de auto-andar e o fim de rodada, o
+teclado da criança era descartado em silêncio — e é a criança que martela tecla enquanto o robô
+anda que produzia zero dado. O **`tutorial_stray_key`** cobre essa janela, e inclui o clique
+(`pressed_key: "Mouse0"`), porque o mouse é o controle **padrão** do jogo.
+
+`tutorial_stray_key` **não é** tecla errada: o passo não pediu nada. Somar os dois numa contagem
+de "erros" é erro de análise — `tutorial_wrong_key` é erro de resposta, `tutorial_stray_key` é
+tentativa fora de hora.
+
+`wrong_key_number` é 1-based dentro do passo, e `time` é medido do início do passo até aquele
+erro — então a sequência de `tutorial_wrong_key` de um passo reconstrói o ritmo das tentativas.
+Este evento tolera não haver rodada aberta pelo mesmo motivo que o `tutorial_step`.
 
 Os campos de palavra (`word_index`, `challenge_id`, `word`) vêm da rodada em curso: `word` é a
 letra da rodada e `challenge_id` sai sempre vazio. O `tutorial_step` é o único evento que tolera
@@ -150,6 +197,51 @@ do aluno; o `slot` vem do `DeliverTablesManager.GetSlotIndex`.
 
 Para conferir no backend: `GET /api/events?origin=game&game_id=<id>` (professor) ou
 `GET /api/events/game/<game_id>/fields?event_type=word_completed`.
+
+### 4.2 Fase de sílabas (`game_mode: audio_syllable`)
+
+A criança ouve a sílaba e **monta ela nas mesas, letra por letra**: com `BA`, passam `B` e `A`
+na esteira e ela põe `B` na primeira mesa e `A` na segunda. Mesmo gesto da fase de escuta, com
+duas mesas em vez de uma.
+
+Consequências para quem lê o dado:
+
+- `word` é a sílaba (`BA`); `word_length` é **2**, e os campos de letra trazem um caractere.
+- `letter_pool` é o da sessão, igual às fases de letra: as letras das sílabas alvo mais os
+  `distractorLetters`. Na cena de hoje, `BAEIOUMDPTNFLV`.
+- **A tarefa mede discriminação *e* sequência.** Um erro pode ser "não identificou a letra" ou
+  "identificou e inverteu a ordem", e os dois chegam como a mesma rodada errada. Quem separa é
+  o `slot_index` dos eventos de colocar: `BA` montado como `AB` tem as duas letras certas em
+  slots trocados. **Sem usar `slot_index`, a análise confunde troca de ordem com erro de
+  letra** — e a inversão é um achado de memória de trabalho, não de leitura.
+
+**O áudio desta fase é sintético** (voz Luciana do macOS), gerado por `Tools/audio/banco.py`.
+Dentro de `audio_syllable` a comparação de tempo de reação é válida, porque o banco é
+internamente consistente — mas **não compare com `audio_word`**, cujo banco é misto (ver 4.3).
+
+### 4.3 Vozes do banco de letras (`game_mode: audio_word`)
+
+A partir de 2026-12-05 esta fase tem **26 alvos com duas origens de som**:
+
+| letras | origem |
+|---|---|
+| `A B C D E I O U` | gravação humana, de 2025 |
+| as outras 18 | sintéticas (Luciana), de 2026-12-05 |
+
+Três coisas que isso impõe a quem analisa:
+
+1. **Tempo de reação não é comparável entre os dois grupos.** As sintéticas têm duração de
+   fala de 0,28 a 0,82 s (`ípsilon` é longo) contra 0,19 a 0,45 s das gravadas. Parte da
+   diferença de latência é do estímulo.
+2. **`D|T` tem um confundimento conhecido.** `D` é humano e `T` é sintético, então a criança
+   pode discriminar o par pelo timbre em vez da fonologia. É o exemplar da célula
+   `confusao_fonologica`, então **trate qualquer efeito nessa célula com reserva** até as
+   letras serem gravadas.
+3. **Há um corte de série em 2026-12-05.** Antes dessa data a fase tinha 8 alvos e esteira de
+   14 letras; depois, 26 e 26. A esteira maior torna a busca mais difícil, e isso aparece no
+   tempo por rodada sem ter nada a ver com leitura. Não junte os dois períodos numa série só
+   sem controlar por isso — o `app_version` e o `build_guid` do `start_session` são o que
+   separa os builds.
 
 ## 5. Camada compartilhada
 

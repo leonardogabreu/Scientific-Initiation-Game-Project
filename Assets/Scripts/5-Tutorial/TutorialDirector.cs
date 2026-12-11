@@ -86,6 +86,19 @@ public class TutorialDirector : MonoBehaviour
     /// </summary>
     public int RoundsCompleted { get; private set; }
 
+    /// <summary>
+    /// O passo corrente foi atendido por uma tecla que já estava SEGURADA quando ele começou.
+    /// O tempo de reação desse passo não vale: a criança respondeu antes de ser perguntada.
+    /// A análise de latência deve excluir estes.
+    /// </summary>
+    public bool StepAnsweredByHeldKey { get; private set; }
+
+    /// <summary>
+    /// O passo corrente terminou SEM ser respondido (hoje: `player` ausente). Marca o
+    /// `tutorial_step` como não concluído, em vez de deixá-lo passar por acerto instantâneo.
+    /// </summary>
+    public bool StepAborted { get; private set; }
+
     public string CurrentLetter => CurrentRound != null ? CurrentRound.letter : null;
 
     // ---- eventos para a camada visual e para a telemetria ----
@@ -118,6 +131,20 @@ public class TutorialDirector : MonoBehaviour
 
     public event Action onTutorialFinished;
 
+    /// <summary>
+    /// Tecla (ou clique) apertada FORA de um passo que espera input.
+    ///
+    /// Os quatro passos automáticos — `Cue`, `MoveToBelt`, `MoveToTable` e `RoundComplete` — não
+    /// escutam nada: nenhuma corrotina está ouvindo, o `GridClickerChasingLetters` sai cedo
+    /// enquanto `IsActive`, e o Space do `PlayerControllerCL` está atrás do mesmo flag. Somando
+    /// o cue, o auto-andar e o fim de rodada, dá vários segundos por rodada em que o teclado da
+    /// criança era descartado em silêncio — justamente o da criança que martela tecla enquanto o
+    /// robô anda, que é o sinal mais útil da triagem.
+    ///
+    /// Não é "tecla errada": o passo não pediu nada. Por isso evento próprio, e não `onWrongKey`.
+    /// </summary>
+    public event Action<KeyCode> onStrayKey;
+
     // ---- interno ----
 
     private Coroutine tutorialRoutine;
@@ -128,6 +155,9 @@ public class TutorialDirector : MonoBehaviour
     private int stepWrongKeys;
 
     private static KeyCode[] trackedKeys;
+
+    // Reaproveitado a cada frame para não alocar lista nova em laço de espera.
+    private readonly List<KeyCode> keysThisFrame = new List<KeyCode>();
 
     private TutorialRound CurrentRound => endlessMode
         ? endlessRound
@@ -560,6 +590,8 @@ public class TutorialDirector : MonoBehaviour
         CurrentStep = step;
         stepElapsed = 0f;
         stepWrongKeys = 0;
+        StepAnsweredByHeldKey = false;
+        StepAborted = false;
 
         bool isInteractionStep = step == TutorialStepKind.AwaitPick || step == TutorialStepKind.AwaitPlace;
         AllowsInteraction = isInteractionStep;
@@ -598,18 +630,37 @@ public class TutorialDirector : MonoBehaviour
     /// </summary>
     private IEnumerator WaitForDirectionKey(KeyCode expected, TutorialRound round)
     {
+        // A criança pode já estar SEGURANDO a tecla certa desde antes do passo começar — ela
+        // apertou durante o cue ou o auto-andar e não soltou. `GetKeyDown` é verdadeiro por um
+        // frame só, então aquele toque já passou: sem esta checagem o passo esperaria para
+        // sempre com a tela congelada e a criança segurando exatamente a tecla pedida.
+        if (IsHeldDown(expected))
+        {
+            StepAnsweredByHeldKey = true;
+            yield break;
+        }
+
         while (true)
         {
-            KeyCode pressed = GetFirstKeyDown();
+            // TODAS as teclas do frame, não só a primeira: a ordem do enum põe WASD (97..119)
+            // antes das setas (273..276), então `A` + `RightArrow` no mesmo frame era lido como
+            // `A` — contava tecla errada tendo a certa pressionada junto. E no caso inverso a
+            // tecla errada simultânea sumia sem virar evento.
+            GetKeysDown(keysThisFrame);
 
-            if (pressed != KeyCode.None)
+            bool accepted = false;
+
+            foreach (KeyCode pressed in keysThisFrame)
             {
-                if (IsAcceptedKey(expected, pressed)) yield break;
+                if (IsAcceptedKey(expected, pressed)) { accepted = true; continue; }
 
                 stepWrongKeys++;
                 onWrongKey?.Invoke(pressed);
-                PlayLetterAudio(round);
             }
+
+            if (accepted) yield break;
+
+            if (keysThisFrame.Count > 0) PlayLetterAudio(round);
 
             stepElapsed += Time.unscaledDeltaTime;
             yield return null;
@@ -625,32 +676,37 @@ public class TutorialDirector : MonoBehaviour
         if (player == null)
         {
             // Sem player não há como validar o Space: pular o passo é melhor do que travar a
-            // tela congelada para sempre.
+            // tela congelada para sempre. Mas o passo NÃO foi respondido — sem este flag o
+            // CompleteStep emitiria um tutorial_step com tempo ~0 e zero erros, como se a
+            // criança tivesse acertado na hora. Dado falso-positivo é pior que dado ausente.
             Debug.LogError("[TutorialDirector] PlayerControllerCL ausente: passo de interação pulado.");
+            StepAborted = true;
             yield break;
         }
 
         while (true)
         {
-            KeyCode pressed = GetFirstKeyDown();
+            GetKeysDown(keysThisFrame);
 
-            if (pressed == KeyCode.Space)
+            bool accepted = false;
+
+            foreach (KeyCode pressed in keysThisFrame)
             {
-                bool interacted = player.TryInteractWithClosest();
+                if (pressed == KeyCode.Space)
+                {
+                    bool interacted = player.TryInteractWithClosest();
 
-                if (interacted && player.isCarrying == expectCarrying) yield break;
+                    if (interacted && player.isCarrying == expectCarrying) { accepted = true; continue; }
+                }
 
-                // Space no lugar errado (ou pegou/colocou o que não era): não avança.
-                stepWrongKeys++;
-                onWrongKey?.Invoke(KeyCode.Space);
-                PlayLetterAudio(round);
-            }
-            else if (pressed != KeyCode.None)
-            {
+                // Tecla errada, ou Space no lugar errado: não avança.
                 stepWrongKeys++;
                 onWrongKey?.Invoke(pressed);
-                PlayLetterAudio(round);
             }
+
+            if (accepted) yield break;
+
+            if (keysThisFrame.Count > 0) PlayLetterAudio(round);
 
             stepElapsed += Time.unscaledDeltaTime;
             yield return null;
@@ -748,6 +804,36 @@ public class TutorialDirector : MonoBehaviour
         return pressed == expected || pressed == EquivalentKey(expected);
     }
 
+    /// <summary>A tecla pedida (ou a WASD equivalente) já está SEGURADA neste instante.</summary>
+    private static bool IsHeldDown(KeyCode expected)
+    {
+        if (expected == KeyCode.None) return false;
+        if (Input.GetKey(expected)) return true;
+
+        KeyCode equivalent = EquivalentKey(expected);
+        return equivalent != KeyCode.None && Input.GetKey(equivalent);
+    }
+
+    /// <summary>
+    /// TODAS as teclas pressionadas neste frame, não só a primeira.
+    ///
+    /// `GetFirstKeyDown` devolvia o primeiro match na ordem do enum, e `A`=97 vem antes de
+    /// `UpArrow`=273: um frame com `A` + `RightArrow` era lido como `A`, contando tecla errada
+    /// com a certa pressionada junto. No sentido inverso, a errada simultânea sumia sem virar
+    /// evento. Criança martelando duas teclas caía exatamente aí.
+    /// </summary>
+    private static void GetKeysDown(List<KeyCode> into)
+    {
+        into.Clear();
+
+        if (!Input.anyKeyDown) return;
+
+        foreach (KeyCode code in TrackedKeys)
+        {
+            if (Input.GetKeyDown(code)) into.Add(code);
+        }
+    }
+
     private static KeyCode EquivalentKey(KeyCode key)
     {
         switch (key)
@@ -787,17 +873,30 @@ public class TutorialDirector : MonoBehaviour
         }
     }
 
-    /// <summary>A primeira tecla pressionada neste frame, ou KeyCode.None. Funciona com timeScale 0.</summary>
-    private static KeyCode GetFirstKeyDown()
+    /// <summary>Os passos que têm corrotina escutando input. Nos outros, ninguém escuta.</summary>
+    private static bool IsListeningStep(TutorialStepKind step)
     {
-        if (!Input.anyKeyDown) return KeyCode.None;
+        return step == TutorialStepKind.AwaitKeyToBelt
+            || step == TutorialStepKind.AwaitKeyToTable
+            || step == TutorialStepKind.AwaitPick
+            || step == TutorialStepKind.AwaitPlace;
+    }
 
-        foreach (KeyCode code in TrackedKeys)
-        {
-            if (Input.GetKeyDown(code)) return code;
-        }
+    /// <summary>
+    /// Captura o toque dado fora de hora. Roda no Update porque os passos automáticos não têm
+    /// corrotina de escuta — e inclui o clique do mouse, que o `TrackedKeys` exclui de propósito
+    /// mas que é o controle PADRÃO do jogo (`movementControlMode` default 0 = mouse). Sem isto,
+    /// a criança que aprendeu a clicar clica no tutorial e não deixa rastro nenhum.
+    /// </summary>
+    private void Update()
+    {
+        if (!IsRunning || IsListeningStep(CurrentStep)) return;
 
-        return KeyCode.None;
+        GetKeysDown(keysThisFrame);
+
+        foreach (KeyCode pressed in keysThisFrame) onStrayKey?.Invoke(pressed);
+
+        if (keysThisFrame.Count == 0 && Input.GetMouseButtonDown(0)) onStrayKey?.Invoke(KeyCode.Mouse0);
     }
 
     // -------------------------------------------------------- modo infinito

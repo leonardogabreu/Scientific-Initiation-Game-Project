@@ -18,6 +18,12 @@ public class AudioWordChallengeSource : ChallengeSource
     [Header("Letter Spawn")]
     [SerializeField, Range(0, 100)] private int correctLetterChance = 0;
 
+    [Tooltip("Letras que aparecem na esteira mas NUNCA são alvo — os competidores. " +
+             "Só o alvo precisa de áudio; o competidor é só um glifo na caixa, então " +
+             "acrescentar Q, L, V, T, Z ou P aqui não custa gravação nenhuma. " +
+             "Separadas por vírgula, espaço ou nada: \"Q,L,V\" ou \"QLV\".")]
+    [SerializeField] private string distractorLetters = "";
+
     private AudioWord currentWord;
     private string letterPool = "";
     private Coroutine playRoutine;
@@ -195,6 +201,32 @@ public class AudioWordChallengeSource : ChallengeSource
                     letterPool += letter;
                 }
             }
+        }
+
+        AppendDistractorLetters();
+    }
+
+    /// <summary>
+    /// Acrescenta ao pool da esteira as letras que são só COMPETIDOR.
+    ///
+    /// Só o alvo precisa de áudio — o competidor é um glifo numa caixa, desenhado pela fonte.
+    /// Isso é o que destrava os pares difíceis do domínio sem esperar gravação: `O`|`Q`, `I`|`L`
+    /// e `U`|`V` exigem que `Q`, `L` e `V` passem na esteira, e nenhum deles precisa de som.
+    ///
+    /// Elas não entram em `sessionWords`, então o `SelectAndRemoveWord` nunca pode sorteá-las
+    /// como alvo: a separação entre "pode ser alvo" e "pode ser competidor" é estrutural, não
+    /// uma checagem que alguém precise lembrar de fazer.
+    /// </summary>
+    private void AppendDistractorLetters()
+    {
+        if (string.IsNullOrWhiteSpace(distractorLetters)) return;
+
+        foreach (char raw in distractorLetters.ToUpperInvariant())
+        {
+            if (ChasingLettersGameManager.Alphabet.IndexOf(raw) < 0) continue;  // vírgula, espaço, lixo
+            if (letterPool.IndexOf(raw) >= 0) continue;
+
+            letterPool += raw;
         }
     }
 
