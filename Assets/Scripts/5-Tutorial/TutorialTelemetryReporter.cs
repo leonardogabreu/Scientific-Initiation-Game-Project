@@ -36,6 +36,13 @@ public class TutorialTelemetryReporter : MonoBehaviour
     private KeyCode requestedKey = KeyCode.None;
     private readonly List<KeyCode> wrongKeysInStep = new List<KeyCode>();
 
+    // Qual passo está correndo e quando ele começou. O onStepCompleted traz o tempo pronto, mas
+    // o evento por tecla errada precisa do instante de CADA erro — e ele acontece antes de o
+    // passo terminar (às vezes o passo nunca termina). Tempo não escalado, como o do director:
+    // no tutorial a tela fica congelada e o tempo escalado não andaria.
+    private TutorialStepKind currentStep;
+    private float stepStartedAt;
+
     // Totais da rodada e da sessão, só para o log de conferência do teste manual.
     private int wrongKeysInRound;
     private int audioReplaysInRound;
@@ -60,6 +67,7 @@ public class TutorialTelemetryReporter : MonoBehaviour
         // Os quatro eventos que viram dado:
         director.onStepCompleted += HandleStepCompleted;
         director.onWrongKey += HandleWrongKey;
+        director.onStrayKey += HandleStrayKey;
         director.onRoundCompleted += HandleRoundCompleted;
         director.onTutorialFinished += HandleTutorialFinished;
 
@@ -76,6 +84,7 @@ public class TutorialTelemetryReporter : MonoBehaviour
 
         director.onStepCompleted -= HandleStepCompleted;
         director.onWrongKey -= HandleWrongKey;
+        director.onStrayKey -= HandleStrayKey;
         director.onRoundCompleted -= HandleRoundCompleted;
         director.onTutorialFinished -= HandleTutorialFinished;
         director.onStepStarted -= HandleStepStarted;
@@ -88,6 +97,8 @@ public class TutorialTelemetryReporter : MonoBehaviour
     private void HandleStepStarted(TutorialStepKind step)
     {
         wrongKeysInStep.Clear();
+        currentStep = step;
+        stepStartedAt = Time.unscaledTime;
 
         // Os passos de pegar e colocar esperam ESPAÇO; os de direção recebem a tecla pedida no
         // onAwaitKey, que vem logo depois deste evento. Os automáticos não esperam tecla.
@@ -104,6 +115,17 @@ public class TutorialTelemetryReporter : MonoBehaviour
         wrongKeysInRound++;
         wrongKeysInTutorial++;
 
+        // Um evento por tecla, na hora. O tutorial_step só nasce quando o passo é concluído, e
+        // passo abandonado é exatamente o caso da criança que mais precisa ser medida.
+        DataCollectionManager.Instance?.RegisterTutorialWrongKey(
+            director != null ? director.CurrentRoundIndex : 0,
+            director != null ? director.RoundsCompleted : 0,
+            currentStep.ToString(),
+            requestedKey,
+            pressed,
+            wrongKeysInStep.Count,
+            Time.unscaledTime - stepStartedAt);
+
         // A tecla errada faz o áudio da letra tocar de novo (regra 3): isso é uma repetição de
         // áudio como qualquer outra, e cai no audio_replays do word_completed sem código novo.
         if (countWrongKeyAsAudioReplay)
@@ -113,15 +135,33 @@ public class TutorialTelemetryReporter : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Toque fora de um passo de espera. Não conta como tecla errada do passo — o passo não
+    /// pediu nada —, mas é o único registro de que a criança tentou agir durante o cue, o
+    /// auto-andar ou o fim de rodada.
+    /// </summary>
+    private void HandleStrayKey(KeyCode pressed)
+    {
+        DataCollectionManager.Instance?.RegisterTutorialStrayKey(
+            director != null ? director.CurrentRoundIndex : 0,
+            director != null ? director.RoundsCompleted : 0,
+            currentStep.ToString(),
+            pressed,
+            Time.unscaledTime - stepStartedAt);
+    }
+
     private void HandleStepCompleted(TutorialStepKind step, float secondsToAction, int wrongKeys)
     {
         DataCollectionManager.Instance?.RegisterTutorialStep(
             director != null ? director.CurrentRoundIndex : 0,
+            director != null ? director.RoundsCompleted : 0,
             step.ToString(),
             requestedKey,
             secondsToAction,
             wrongKeys,
-            string.Join(",", wrongKeysInStep));
+            string.Join(",", wrongKeysInStep),
+            director != null && director.StepAnsweredByHeldKey,
+            director != null && director.StepAborted);
 
         wrongKeysInStep.Clear();
     }
